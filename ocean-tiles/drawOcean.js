@@ -16,7 +16,7 @@ const TILE_SIZE = 256;
 const TILEFOLDER = './ocean';
 const IMG_TILE_SIZE = 2048;
 // change redis URL here if you need a different one
-const redisClient = redis.createClient({ url: "redis://localhost:6379" });
+const redisClient = redis.createClient({ url: process.env.REDIS_URL || "redis://localhost:6379" });
 
 // -----------------------------------------------------------------------------
 
