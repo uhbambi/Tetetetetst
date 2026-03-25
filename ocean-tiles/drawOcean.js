@@ -16,7 +16,13 @@ const TILE_SIZE = 256;
 const TILEFOLDER = './ocean';
 const IMG_TILE_SIZE = 2048;
 // change redis URL here if you need a different one
-const redisClient = redis.createClient({ url: process.env.REDIS_URL || "redis://localhost:6379" });
+const redisClient = redis.createClient({ 
+  url: process.env.REDIS_URL || "redis://localhost:6379",
+  socket: {
+    reconnectStrategy: (retries) => Math.min(retries * 100, 3000),
+    keepAlive: 5000,
+  }
+});
 
 // -----------------------------------------------------------------------------
 
@@ -30,9 +36,6 @@ function getChunkOfPixel(canvasSize, x, y, z = null,) {
   return [cx, cy];
 }
 
-/**
- * get Chunk from redis, pad if neccessary
- */
 async function getChunk(canvasId, i, j, padding = null) {
   const key = `ch:${canvasId}:${i}:${j}`;
   let chunk = await redisClient.get(key);
@@ -46,21 +49,8 @@ async function getChunk(canvasId, i, j, padding = null) {
   return chunk;
 }
 
-/**
- * Load imagemask from ABGR buffer and execute filter function
- * for each black pixel
- */
-async function imagemask2Canvas(
-  x,
-  y,
-  data,
-  width,
-  height,
-  filter,
-) {
-  console.info(
-    `Loading mask with size ${width} / ${height} to ${x} / ${y} to the canvas`,
-  );
+async function imagemask2Canvas(x, y, data, width, height, filter) {
+  console.info(`Loading mask with size ${width} / ${height} to ${x} / ${y} to the canvas`);
   const expectedLength = TILE_SIZE ** 2;
   const imageData = new Uint8Array(data.buffer);
 
@@ -74,15 +64,11 @@ async function imagemask2Canvas(
       try {
         chunk = await getChunk(CANVAS_ID, cx, cy, expectedLength);
       } catch (error) {
-        console.error(
-          // eslint-disable-next-line max-len
-          `Could not load chunk ch:${CANVAS_ID}:${cx}:${cy} for imagemask-load: ${error.message}`,
-        );
+        console.error(`Could not load chunk ch:${CANVAS_ID}:${cx}:${cy} for imagemask-load: ${error.message}`);
       }
       chunk = (chunk && chunk.length)
         ? new Uint8Array(chunk)
         : new Uint8Array(TILE_SIZE * TILE_SIZE);
-      // offset of chunk in image
       const cOffX = cx * TILE_SIZE + CANVAS_MIN_XY - x;
       const cOffY = cy * TILE_SIZE + CANVAS_MIN_XY - y;
       let cOff = 0;
@@ -93,10 +79,7 @@ async function imagemask2Canvas(
           const clrY = cOffY + py;
           if (clrX >= 0 && clrY >= 0 && clrX < width && clrY < height) {
             let offset = (clrX + clrY * width) * 3;
-            if (!imageData[offset++]
-              && !imageData[offset++]
-              && !imageData[offset]
-            ) {
+            if (!imageData[offset++] && !imageData[offset++] && !imageData[offset]) {
               chunk[cOff] = filter();
               pxlCnt += 1;
             }
@@ -117,9 +100,6 @@ async function imagemask2Canvas(
   console.info('Imagemask loading done.');
 }
 
-/**
- * Load black/white tiles from TILEFOLDER onto canvas
- */
 async function applyMasks() {
   await redisClient.connect();
   try {
@@ -129,13 +109,12 @@ async function applyMasks() {
         const filename = path.resolve(__dirname, TILEFOLDER, String(tx), `${ty}.png`);
         console.log(`Checking tile ${filename}`);
         if (!fs.existsSync(filename)) {
-            console.log(`Not Found ${filename}`);
-            continue;
+          console.log(`Not Found ${filename}`);
+          continue;
         }
         let tile = await sharp(filename).removeAlpha().raw().toBuffer();
-        // eslint-disable-next-line max-len
         await imagemask2Canvas(x, y, tile, IMG_TILE_SIZE, IMG_TILE_SIZE, () => {
-          return 1; //set color to index 1 -> land
+          return 1;
         });
         tile = null;
       }
